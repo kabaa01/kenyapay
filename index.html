@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>KenyaPay – Send money to M-PESA</title>
+<meta name="theme-color" content="#0a7d3e"><link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--g:#0a7d3e;--g2:#e7f5ec;--bg:#f6f7f6;--c:#fff;--t:#14201a;--m:#5b6b62;--b:#d5ddd8;--e:#b3261e;--w:#8a5a00;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--g:#3ecf7a;--g2:#12261b;--bg:#0d1410;--c:#16201a;--t:#eaf2ed;--m:#9fb0a6;--b:#2b3a31;--e:#ff8a80;--w:#ffcb66}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{max-width:480px;margin:0 auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+h1{font-size:20px;margin:0;color:var(--g)}h2{font-size:22px;margin:8px 0 12px}
+.card{background:var(--c);border:1px solid var(--b);border-radius:16px;padding:16px;margin-bottom:12px}
+.steps{display:flex;gap:6px;margin:8px 0 16px}.steps i{flex:1;height:4px;border-radius:2px;background:var(--b)}.steps i.on{background:var(--g)}
+label{display:block;font-weight:600;margin:12px 0 4px}
+.f{display:flex;align-items:center;border:2px solid var(--b);border-radius:12px;background:var(--c);padding:0 12px;min-height:56px}
+.f:focus-within{border-color:var(--g)}.f span{color:var(--m);font-weight:600;margin-right:8px}
+input,select{font:inherit;color:inherit;background:transparent;border:0;outline:0;width:100%;min-height:52px}
+.big input{font-size:26px;font-weight:700}select{border:2px solid var(--b);border-radius:12px;padding:0 10px;background:var(--c)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0}.row b{text-align:right}.tot{border-top:1px solid var(--b);margin-top:6px;padding-top:10px;font-size:18px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.chip{border:1px solid var(--b);background:var(--c);color:var(--t);border-radius:999px;padding:8px 14px;font:inherit;min-height:44px;cursor:pointer}
+.chip:hover,.chip:focus-visible{border-color:var(--g)}
+.btn{width:100%;min-height:56px;border:0;border-radius:14px;background:var(--g);color:#fff;font-weight:700;font-size:17px;font-family:inherit;cursor:pointer}
+@media(prefers-color-scheme:dark){.btn{color:#04150b}}
+.btn:disabled{opacity:.45;cursor:not-allowed}.lnk{background:none;border:0;color:var(--g);font:inherit;min-height:44px;cursor:pointer;margin-top:4px;width:100%}
+.err{color:var(--e);font-size:14px;min-height:20px;margin:4px 0 0}.note{background:var(--g2);border-radius:12px;padding:10px 12px;font-size:14px;margin:10px 0}
+.warn{border-left:4px solid var(--w)}.m{color:var(--m);font-size:14px}.ok{text-align:center}.ok .tick{font-size:56px}
+.chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.chk input{width:24px;min-height:24px;margin-top:2px}
+:focus-visible{outline:3px solid var(--g);outline-offset:2px}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><main>
+<header><h1>🇺🇸 → 🇰🇪 KenyaPay</h1><span class="m" id="net" role="status"></span></header>
+<div class="steps" id="steps" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="app" aria-live="polite"></div>
+<p class="m" style="text-align:center">Fast, secure transfers to M-PESA · Rates and fees shown before you pay</p>
+</main>
+<script src="engine.js"></script>
+<script>
+const $=s=>document.querySelector(s),E=KP,app=$('#app');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const ksh=n=>'KSh '+n.toLocaleString('en-US');
+const PURPOSES=['Family support','Rent or bills','School fees','Medical','Business payment','Gift','Other'];
+let S={step:1,edit:'send',usd:'100',kes:'',name:'',phone:'',purpose:'',q:null,ok:false,busy:false};
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+/* Payment adapter: replace with your real processor (Paystack/Stripe/Wise). Must be done server-side. */
+const Pay={async charge(o){await new Promise(r=>setTimeout(r,900));return{ok:true,ref:E.reference()}}};
+
+async function refreshRate(){try{const c=store.get('rate',null);
+  if(c&&Date.now()-c.t<36e5){E.CFG.mid=c.v;return}
+  const ctl=new AbortController();setTimeout(()=>ctl.abort(),4000);
+  const j=await(await fetch('https://open.er-api.com/v6/latest/USD',{signal:ctl.signal})).json();
+  const v=j&&j.rates&&j.rates.KES;if(v>110&&v<150){E.CFG.mid=v;store.set('rate',{v,t:Date.now()});if(S.step===1)calc()}}catch{}}
+
+function calc(){const q=S.edit==='send'?E.quote({mode:'send',value:E.parseAmount(S.usd)}):E.quote({mode:'receive',value:E.parseAmount(S.kes)});
+  S.q=q;const u=$('#usd'),k=$('#kes');
+  if(u&&k){if(S.edit==='send')k.value=q.ok?q.kes.toLocaleString('en-US'):'';else u.value=q.ok?q.send.toFixed(2):'';}
+  const raw=(S.edit==='send'?S.usd:S.kes);
+  if(!q.ok&&raw!==''&&$('#qe'))$('#qe').textContent=q.msg;else if($('#qe'))$('#qe').textContent='';
+  if($('#sum'))$('#sum').innerHTML=q.ok?summary(q):'<p class="m">Enter an amount to see exactly what you pay and what they receive.</p>';
+  if($('#go'))$('#go').disabled=!q.ok}
+
+function summary(q){return `<div class="row"><span>Recipient gets</span><b>${ksh(q.kes)}</b></div>
+<div class="row"><span>Exchange rate</span><b>1 USD = ${q.rate.toFixed(2)} KSh</b></div>
+<div class="row"><span>Transfer amount</span><b>${usd(q.send)}</b></div>
+<div class="row"><span>Our fee</span><b>${usd(q.fee)}</b></div>
+<div class="row tot"><span>You pay</span><b>${usd(q.total)}</b></div>
+<div class="row m"><span>Arrives</span><span>Usually within minutes</span></div>
+${q.parts.length>1?`<div class="note warn">For safety, this is delivered as ${q.parts.length} M-PESA payments (${q.parts.map(ksh).join(' + ')}). It's automatic — nothing extra to do.</div>`:''}`}
+
+function setStep(n){S.step=n;document.querySelectorAll('#steps i').forEach((e,i)=>e.classList.toggle('on',i<n));
+  $('#steps').style.display=n>3?'none':'';(n===1?s1:n===2?s2:n===3?s3:s4)();window.scrollTo(0,0);const h=app.querySelector('h2');if(h){h.tabIndex=-1;h.focus({preventScroll:true})}}
+
+function s1(){app.innerHTML=`<h2>How much do you want to send?</h2><div class="card">
+<label for="usd">You send</label><div class="f big"><span>USD $</span><input id="usd" inputmode="decimal" autocomplete="off" value="${esc(S.usd)}" aria-describedby="qe"></div>
+<label for="kes">Recipient gets (M-PESA)</label><div class="f big"><span>KSh</span><input id="kes" inputmode="numeric" autocomplete="off" value="${esc(S.kes)}" aria-describedby="qe"></div>
+<p class="err" id="qe" role="alert"></p>
+<div class="chips">${[50,100,250,500].map(v=>`<button class="chip" data-v="${v}">$${v}</button>`).join('')}</div></div>
+<div class="card" id="sum"></div><button class="btn" id="go">Continue</button>`;
+  $('#usd').oninput=e=>{S.edit='send';S.usd=e.target.value;calc()};
+  $('#kes').oninput=e=>{S.edit='receive';S.kes=e.target.value.replace(/,/g,'');calc()};
+  app.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.edit='send';S.usd=b.dataset.v;$('#usd').value=S.usd;calc()});
+  $('#go').onclick=()=>{calc();if(S.q.ok)setStep(2)};calc()}
+
+function s2(){const saved=store.get('recips',[]);
+  app.innerHTML=`<h2>Who is receiving?</h2><div class="card">
+${saved.length?`<p class="m">Recent recipients</p><div class="chips">${saved.map((r,i)=>`<button class="chip" data-i="${i}">${esc(r.name)}</button>`).join('')}</div>`:''}
+<label for="nm">Recipient's full name</label><div class="f"><input id="nm" autocomplete="name" maxlength="60" value="${esc(S.name)}" placeholder="As registered on M-PESA"></div><p class="err" id="ne"></p>
+<label for="ph">M-PESA phone number</label><div class="f"><span>🇰🇪</span><input id="ph" type="tel" inputmode="tel" autocomplete="tel" value="${esc(S.phone)}" placeholder="0712 345 678 or +254 712 345 678"></div><p class="err" id="pe"></p>
+<label for="pu">Reason for sending</label><select id="pu"><option value="">Select…</option>${PURPOSES.map(p=>`<option${p===S.purpose?' selected':''}>${p}</option>`).join('')}</select><p class="err" id="ue"></p>
+<div class="note">🛡️ Only send to people you know and trust. We will never ask you to send money to claim a prize or a job.</div></div>
+<button class="btn" id="go">Review transfer</button><button class="lnk" id="bk">← Back</button>`;
+  app.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const r=saved[b.dataset.i];S.name=r.name;S.phone=r.phone;$('#nm').value=r.name;$('#ph').value=r.phone});
+  $('#bk').onclick=()=>setStep(1);
+  $('#ph').onblur=()=>{const p=E.normalizePhone($('#ph').value);if(p.ok)$('#ph').value=p.display};
+  $('#go').onclick=()=>{const n=E.validName($('#nm').value),p=E.normalizePhone($('#ph').value),u=$('#pu').value;
+    $('#ne').textContent=n?'':'Enter the recipient\'s full name';$('#pe').textContent=p.ok?'':'Enter a valid Kenyan number, e.g. 0712 345 678';$('#ue').textContent=u?'':'Please choose a reason';
+    S.name=n||$('#nm').value;S.phone=p.ok?p.display:$('#ph').value;S.purpose=u;
+    if(n&&p.ok&&u){S.name=n;S.ok=false;setStep(3)}else{const f=!n?'#nm':!p.ok?'#ph':'#pu';$(f).focus()}}}
+
+function s3(){const q=S.q;app.innerHTML=`<h2>Review &amp; pay</h2><div class="card">
+<div class="row"><span>To</span><b>${esc(S.name)}</b></div><div class="row"><span>M-PESA</span><b>${esc(S.phone)}</b></div><div class="row"><span>Reason</span><b>${esc(S.purpose)}</b></div></div>
+<div class="card">${summary(q)}</div>
+<label class="chk"><input type="checkbox" id="ck"><span>The name and number are correct. I understand M-PESA transfers can't be reversed once delivered.</span></label>
+<button class="btn" id="pay" disabled>Pay ${usd(q.total)} securely</button><p class="m" style="text-align:center">🔒 Card or Apple Pay · Encrypted</p><button class="lnk" id="bk">← Edit details</button><p class="err" id="pe" role="alert"></p>`;
+  $('#ck').onchange=e=>$('#pay').disabled=!e.target.checked;$('#bk').onclick=()=>setStep(2);
+  $('#pay').onclick=async()=>{if(S.busy)return;S.busy=true;const b=$('#pay');b.disabled=true;b.textContent='Processing…';
+    try{const r=await Pay.charge({q,name:S.name,phone:E.normalizePhone(S.phone).e164});if(!r.ok)throw 0;S.ref=r.ref;
+      const l=store.get('recips',[]).filter(x=>x.phone!==S.phone);l.unshift({name:S.name,phone:S.phone});store.set('recips',l.slice(0,4));setStep(4)}
+    catch{$('#pe').textContent='Payment didn\'t go through. You were not charged. Please try again.';b.textContent=`Pay ${usd(q.total)} securely`;b.disabled=false}
+    S.busy=false}}
+
+function s4(){const q=S.q;app.innerHTML=`<div class="card ok"><div class="tick">✅</div><h2>Transfer on its way</h2>
+<p>${esc(S.name)} will receive <b>${ksh(q.kes)}</b> on M-PESA, usually within minutes.</p><p class="m">Reference <b>${S.ref}</b></p></div>
+<button class="btn" id="sh">Share receipt</button><button class="lnk" id="nw">Send another</button>`;
+  $('#sh').onclick=async()=>{const t=`KenyaPay receipt ${S.ref}: sent ${ksh(q.kes)} to ${S.name} (${S.phone}). Paid ${usd(q.total)}.`;
+    try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);$('#sh').textContent='Copied ✓'}}catch{}};
+  $('#nw').onclick=()=>{S={...S,step:1,edit:'send',usd:'100',kes:'',name:'',phone:'',purpose:'',q:null,ref:null};setStep(1)}}
+
+const net=()=>$('#net').textContent=navigator.onLine?'':'Offline';addEventListener('online',net);addEventListener('offline',net);net();
+if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+setStep(1);refreshRate();
+</script></body></html>
