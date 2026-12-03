@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>USD to KES Calculator</title>
+<title>KES Bill Calculator</title>
 <meta name="theme-color" content="#0a7d3e"><link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
@@ -29,41 +29,43 @@ input,select{font:inherit;color:inherit;background:transparent;border:0;outline:
 .chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0}.chk input{width:24px;min-height:24px;margin-top:2px}
 :focus-visible{outline:3px solid var(--g);outline-offset:2px}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .cta{display:block;text-align:center;text-decoration:none;line-height:56px}.big2{font-size:28px;font-weight:800;color:var(--g)}</style></head><body><main>
-<header><h1>🇺🇸 → 🇰🇪 USD to KSh</h1><span class="m" id="net" role="status"></span></header>
-<h2>How much will they receive on M-PESA?</h2>
+<header><h1>🇺🇸 → 🇰🇪 Bill Calculator</h1><span class="m" id="net" role="status"></span></header>
+<h2>How much should be sent for the bill?</h2>
 <div class="card">
-<label for="usd">You send</label><div class="f big"><span>USD $</span><input id="usd" inputmode="decimal" autocomplete="off" value="100" aria-describedby="qe"></div>
-<label for="kes">Recipient gets (approx.)</label><div class="f big"><span>KSh</span><input id="kes" inputmode="numeric" autocomplete="off" aria-describedby="qe"></div>
+<label for="kes">Bill amount (KSh)</label><div class="f big"><span>KSh</span><input id="kes" inputmode="numeric" autocomplete="off" value="20000" aria-describedby="qe"></div>
+<label for="usd">Send from the US (USD)</label><div class="f big"><span>USD $</span><input id="usd" inputmode="decimal" autocomplete="off" aria-describedby="qe"></div>
 <p class="err" id="qe" role="alert"></p>
-<div class="chips"><button class="chip" data-v="50">$50</button><button class="chip" data-v="100">$100</button><button class="chip" data-v="250">$250</button><button class="chip" data-v="500">$500</button></div></div>
+<div class="chips"><button class="chip" data-v="5000">5,000</button><button class="chip" data-v="10000">10,000</button><button class="chip" data-v="20000">20,000</button><button class="chip" data-v="50000">50,000</button></div></div>
 <div class="card" id="sum" aria-live="polite"></div>
 <a class="btn cta" id="go" target="_blank" rel="noopener sponsored" href="https://wise.com/invite/dic/johnk7015">Send $100 with Wise →</a>
-<p class="m" style="text-align:center">Estimate only. Wise shows your exact amount and rate before you pay. You'll enter the amount again there. We may earn a referral reward if you sign up through this link.</p>
+<p class="m" style="text-align:center">Estimate only. Wise shows your exact amount and rate before you pay, and you'll enter the amount again there. We may earn a referral reward if you sign up through this link.</p>
 </main>
 <script src="engine.js"></script>
 <script>
 const $=s=>document.querySelector(s),E=KP;
 const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const ksh=n=>'KSh '+n.toLocaleString('en-US');
-let S={edit:'send',usd:'100',kes:''};
+let S={edit:'bill',kes:'20000',usd:''};
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 async function refreshRate(){try{const c=store.get('rate',null);
   if(c&&Date.now()-c.t<36e5){E.CFG.mid=c.v;calc();return}
   const ctl=new AbortController();setTimeout(()=>ctl.abort(),4000);
   const j=await(await fetch('https://open.er-api.com/v6/latest/USD',{signal:ctl.signal})).json();
   const v=j&&j.rates&&j.rates.KES;if(v>110&&v<150){E.CFG.mid=v;store.set('rate',{v,t:Date.now()});calc()}}catch{}}
-function calc(){const q=S.edit==='send'?E.quote({mode:'send',value:E.parseAmount(S.usd)}):E.quote({mode:'receive',value:E.parseAmount(S.kes)});
+function calc(){const q=S.edit==='bill'?E.quote({mode:'bill',value:E.parseAmount(S.kes)}):E.quote({mode:'send',value:E.parseAmount(S.usd)});
   const u=$('#usd'),k=$('#kes');
-  if(S.edit==='send')k.value=q.ok?q.kes.toLocaleString('en-US'):'';else u.value=q.ok?q.send.toFixed(2):'';
-  const raw=S.edit==='send'?S.usd:S.kes;$('#qe').textContent=!q.ok&&raw!==''?q.msg:'';
-  $('#sum').innerHTML=q.ok?`<div class="m">They receive about</div><div class="big2">${ksh(q.kes)}</div>
-<div class="row"><span>Estimated rate (all costs included)</span><b>1 USD ≈ ${q.rate.toFixed(2)} KSh</b></div>
+  if(S.edit==='bill')u.value=q.ok?q.send.toFixed(2):'';else k.value=q.ok?q.bill.toLocaleString('en-US'):'';
+  const raw=S.edit==='bill'?S.kes:S.usd;$('#qe').textContent=!q.ok&&raw!==''?q.msg:'';
+  $('#sum').innerHTML=q.ok?`<div class="m">Pat should send</div><div class="big2">${usd(q.send)}</div>
+<div class="row"><span>Covers a bill of</span><b>${ksh(q.bill)}</b></div>
+<div class="row"><span>Recipient receives about</span><b>${ksh(q.lands)}</b></div>
 <div class="row m"><span>Delivery</span><span>Usually within minutes</span></div>
-${q.kes>150000?'<div class="note">Large amounts may be delivered in more than one M-PESA payment. Wise will confirm.</div>':''}`:'<p class="m">Enter an amount to see what your recipient gets.</p>';
+<div class="note">Includes a 30% cushion, so the bill is covered even if rates move or small charges apply.</div>
+${q.lands>150000?'<div class="note">Large amounts may be delivered in more than one M-PESA payment. Wise will confirm.</div>':''}`:'<p class="m">Enter the bill amount to see what to send.</p>';
   const g=$('#go');g.textContent=q.ok?`Send ${usd(q.send)} with Wise →`:'Send with Wise →';g.setAttribute('aria-disabled',q.ok?'false':'true')}
+$('#kes').oninput=e=>{S.edit='bill';S.kes=e.target.value.replace(/,/g,'');calc()};
 $('#usd').oninput=e=>{S.edit='send';S.usd=e.target.value;calc()};
-$('#kes').oninput=e=>{S.edit='receive';S.kes=e.target.value.replace(/,/g,'');calc()};
-document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.edit='send';S.usd=b.dataset.v;$('#usd').value=S.usd;calc()});
+document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{S.edit='bill';S.kes=b.dataset.v;$('#kes').value=S.kes;calc()});
 const net=()=>$('#net').textContent=navigator.onLine?'':'Offline';addEventListener('online',net);addEventListener('offline',net);net();
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 calc();refreshRate();
